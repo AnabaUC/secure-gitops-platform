@@ -1,0 +1,50 @@
+name: pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  AWS_ENDPOINT_URL: http://localhost:4566
+  AWS_DEFAULT_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    services:
+      floci:
+        image: floci/floci:latest
+        ports:
+          - 4566:4566
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Wait for Floci
+        run: |
+          for i in $(seq 1 30); do
+            curl -s http://localhost:4566 > /dev/null && exit 0
+            sleep 2
+          done
+          exit 1
+
+      - name: Terraform apply
+        working-directory: terraform
+        run: |
+          terraform init
+          terraform apply -auto-approve
+
+      - name: Run tests
+        working-directory: app
+        run: |
+          pip install -r requirements.txt
+          pytest
+
+      - name: Build Docker image
+        run: docker build -t gitops-app ./app
